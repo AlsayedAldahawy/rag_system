@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CV Agent</title>
+    <style>
+        body{font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);padding:20px;min-height:100vh;display:flex;justify-content:center;align-items:center}
+        .container{width:100%;max-width:1000px;background:#fff;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,0.15);overflow:hidden}
+        .navbar{display:flex;gap:12px;align-items:center;padding:12px 18px;background:#f7f8fc;border-bottom:1px solid #eee}
+        .nav-link{color:#333;text-decoration:none;padding:8px 12px;border-radius:6px}
+        .nav-link.active{background:#667eea;color:#fff}
+        .content{display:flex;gap:20px;padding:18px}
+        .left{flex:1;padding:10px}
+        .right{width:380px;padding:10px;border-left:1px solid #f0f0f0}
+        label{display:block;margin-bottom:6px;font-weight:600}
+        input[type=text],textarea{width:100%;padding:10px;border:1px solid #ddd;border-radius:6px;margin-bottom:10px}
+        .file-input{display:flex;gap:10px;align-items:center}
+        .file-list{margin-top:8px}
+        button{background:#667eea;color:#fff;border:none;padding:10px 14px;border-radius:8px;cursor:pointer}
+        button:disabled{opacity:0.6;cursor:not-allowed}
+        .result-list{margin-top:12px}
+        .candidate{padding:10px;border-radius:8px;border:1px solid #eee;margin-bottom:8px}
+        .candidate .meta{display:flex;justify-content:space-between;align-items:center}
+        pre{background:#f9f9f9;padding:12px;border-radius:6px;overflow:auto}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="navbar">
+            <a class="nav-link" href="/">RAG Chat</a>
+            <a class="nav-link active" href="/cv/">CV Agent</a>
+        </div>
+
+        <div class="content">
+            <div class="left">
+                <h2>Evaluate CVs</h2>
+                <p>Upload up to 5 CV files (PDF, DOCX, TXT). Provide job title and requirements to rank candidates.</p>
+
+                <label for="jobTitle">Job Title</label>
+                <input type="text" id="jobTitle" placeholder="e.g. Senior Backend Engineer" />
+
+                <label for="jobReq">Job Requirements</label>
+                <textarea id="jobReq" rows="4" placeholder="List skills, experience, responsibilities..."></textarea>
+
+                <label>Upload CVs (max 5)</label>
+                <div class="file-input">
+                    <input id="cvFileInput" type="file" accept=".pdf,.docx,.doc,.txt" />
+                    <button id="addCVBtn">Add CV</button>
+                </div>
+                <div style="margin-top:8px;padding:10px;background:#f9f9f9;border-radius:6px;max-height:150px;overflow-y:auto">
+                    <div style="font-weight:600;margin-bottom:8px">Selected CVs:</div>
+                    <div id="selectedFilesList" style="font-size:13px">No files selected.</div>
+                </div>
+
+                <button id="evaluateAllBtn" style="margin-top:10px">Evaluate All CVs</button>
+                <button id="clearFilesBtn" style="margin-top:10px;background:#ff9800">Clear Selected</button>
+
+                <div id="status" style="margin-top:10px;color:#666"></div>
+
+                <button id="clearBtn" style="margin-top:10px;background:#e74c3c">Clear Results</button>
+
+                <div class="result-list" id="results"></div>
+            </div>
+
+            <div class="right">
+                <h3>Ranking & Generated Email</h3>
+                <div id="rankingBox">No results yet.</div>
+                <h4 style="margin-top:12px">Generated Winner Email</h4>
+                <pre id="winnerEmail">—</pre>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const cvFileInput = document.getElementById('cvFileInput');
+        const addCVBtn = document.getElementById('addCVBtn');
+        const clearFilesBtn = document.getElementById('clearFilesBtn');
+        const evaluateAllBtn = document.getElementById('evaluateAllBtn');
+        const selectedFilesList = document.getElementById('selectedFilesList');
+        const jobTitle = document.getElementById('jobTitle');
+        const jobReq = document.getElementById('jobReq');
+        const status = document.getElementById('status');
+        const results = document.getElementById('results');
+        const rankingBox = document.getElementById('rankingBox');
+        const winnerEmail = document.getElementById('winnerEmail');
+        const clearBtn = document.getElementById('clearBtn');
+
+        let accumulatedFiles = [];
+        let allCandidates = [];
+        let allRankings = [];
+
+        function updateFilesList() {
+            if (accumulatedFiles.length === 0) {
+                selectedFilesList.textContent = 'No files selected.';
+                evaluateAllBtn.disabled = true;
+            } else {
+                selectedFilesList.innerHTML = accumulatedFiles
+                    .map((f, i) => `<div style="margin:4px 0"><span>${i + 1}. ${f.name}</span> <button style="background:#e74c3c;padding:2px 8px;font-size:11px;margin-left:4px" onclick="removeFile(${i})">Remove</button></div>`)
+                    .join('');
+                evaluateAllBtn.disabled = false;
+            }
+        }
+
+        window.removeFile = (index) => {
+            accumulatedFiles.splice(index, 1);
+            updateFilesList();
+        };
+
+        addCVBtn.addEventListener('click', () => {
+            cvFileInput.click();
+        });
+
+        cvFileInput.addEventListener('change', (e) => {
+            const selectedFiles = Array.from(e.target.files);
+            const totalFiles = accumulatedFiles.length + selectedFiles.length;
+
+            if (totalFiles > 5) {
+                status.textContent = `Error: Maximum 5 CVs allowed. You have ${accumulatedFiles.length} selected and trying to add ${selectedFiles.length}. Only ${5 - accumulatedFiles.length} more allowed.`;
+                cvFileInput.value = '';
+                return;
+            }
+
+            accumulatedFiles.push(...selectedFiles);
+            updateFilesList();
+            status.textContent = `Added ${selectedFiles.length} file(s). Total: ${accumulatedFiles.length}/5`;
+            cvFileInput.value = '';
+        });
+
+        clearFilesBtn.addEventListener('click', () => {
+            accumulatedFiles = [];
+            cvFileInput.value = '';
+            updateFilesList();
+            status.textContent = '';
+        });
+
+        clearBtn.addEventListener('click', () => {
+            results.innerHTML = '';
+            rankingBox.innerHTML = 'No results yet.';
+            winnerEmail.textContent = '—';
+            allCandidates = [];
+            allRankings = [];
+            status.textContent = '';
+        });
+
+        evaluateAllBtn.addEventListener('click', async () => {
+            if (accumulatedFiles.length === 0) {
+                status.textContent = 'Please add at least one CV file.';
+                return;
+            }
+            if (!jobTitle.value.trim() || !jobReq.value.trim()) {
+                status.textContent = 'Please provide job title and requirements.';
+                return;
+            }
+
+            status.textContent = 'Evaluating all CVs...';
+            evaluateAllBtn.disabled = true;
+
+            const fd = new FormData();
+            fd.append('job_title', jobTitle.value);
+            fd.append('job_requirements', jobReq.value);
+            for (let i = 0; i < accumulatedFiles.length; i++) {
+                fd.append('cvs', accumulatedFiles[i]);
+            }
+
+            try {
+                const resp = await fetch('/cv/evaluate/', { method: 'POST', body: fd });
+                if (!resp.ok) throw new Error('Server error: ' + resp.status);
+                const data = await resp.json();
+
+                const candidates = data.candidates || [];
+                const ranking = data.ranking || [];
+
+                // Accumulate candidates instead of replacing
+                allCandidates.push(...candidates);
+
+                if (candidates.length === 0) {
+                    results.innerHTML += '<div>No candidates returned in this batch.</div>';
+                } else {
+                    const batchDiv = document.createElement('div');
+                    batchDiv.style.borderTop = '2px solid #ddd';
+                    batchDiv.style.marginTop = '12px';
+                    batchDiv.style.paddingTop = '12px';
+                    
+                    const batchTitle = document.createElement('div');
+                    batchTitle.style.fontWeight = 'bold';
+                    batchTitle.style.marginBottom = '8px';
+                    batchTitle.style.color = '#667eea';
+                    batchTitle.textContent = `Batch ${Math.floor((allCandidates.length - candidates.length) / candidates.length) + 1}`;
+                    batchDiv.appendChild(batchTitle);
+
+                    candidates.forEach((c, idx) => {
+                        const div = document.createElement('div');
+                        div.className = 'candidate';
+                        const strengthsText = Array.isArray(c.strengths) ? c.strengths.join(', ') : (c.strengths || '');
+                        const missingText = Array.isArray(c.missing) ? c.missing.join(', ') : (c.missing || '');
+                        div.innerHTML = `
+                            <div class="meta"><strong>${c.name || 'Unknown'}</strong><span>Score: ${c.score?.toFixed(2) || c.score}</span></div>
+                            <div style="margin-top:8px">Email: ${c.email || '—'}</div>
+                            <details style="margin-top:8px"><summary>Summary</summary><div style="margin-top:6px">${escapeHtml(c.summary || '')}</div></details>
+                            <details style="margin-top:6px"><summary>Strengths & Missing</summary><div style="margin-top:6px"><strong>Strengths:</strong> ${escapeHtml(strengthsText)}<br/><strong>Missing:</strong> ${escapeHtml(missingText)}</div></details>
+                        `;
+                        batchDiv.appendChild(div);
+                    });
+
+                    results.appendChild(batchDiv);
+                }
+
+                // Update ranking and winner email (from latest evaluation)
+                if (ranking.length > 0) {
+                    allRankings = ranking;
+                    rankingBox.innerHTML = '<ol>' + ranking.map(r => `<li>${escapeHtml(r.name || 'Unknown')} — Score: ${r.score?.toFixed(2) || r.score}</li>`).join('') + '</ol>';
+                } else {
+                    rankingBox.innerHTML = 'No ranking data.';
+                }
+
+                winnerEmail.textContent = data.winner_email_text || '—';
+                status.textContent = `Evaluation complete. Total candidates evaluated: ${allCandidates.length}`;
+                
+                // Clear accumulated files after successful evaluation
+                accumulatedFiles = [];
+                cvFileInput.value = '';
+                updateFilesList();
+            } catch (err) {
+                status.textContent = 'Error: ' + err.message;
+            } finally {
+                evaluateAllBtn.disabled = false;
+            }
+        });
+
+        function escapeHtml(str){
+            if(!str) return '';
+            return str.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#039;");
+        }
+    </script>
+</body>
+</html>
